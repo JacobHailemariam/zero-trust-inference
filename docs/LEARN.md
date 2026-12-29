@@ -119,3 +119,52 @@ limit. It returns one record per prompt and appends the request and the records 
    Serve different weights and sign whatever it likes. Signing only stops it from changing
    the log later. Catching different weights is Phase 5's job: recompute sampled records
    under the registered weights and compare logprobs and tokens.
+
+---
+
+## Phase 2: `env/tasks.py` and `reward.py` (arithmetic task)
+
+### What it does
+
+It makes two-digit addition problems ("What is 17 + 25? Reply with only the final answer in
+the form: ANSWER: <number>"), splits them into train and test sets, parses replies, and
+scores them. `arithmetic_reward` gives 1.0 only if the *whole* reply is
+`ANSWER: <correct number>`, and 0.0 otherwise.
+
+### Why it is built this way
+
+- **Strict format.** The untrained model already adds well. With a loose prompt ("end with a
+  line ANSWER: ...") it got 64 of 64 right in a quick check, which would leave GRPO nothing to
+  learn. With the strict format, the untrained model gets 0.86 greedy and 0.675 sampled on the
+  test set (`results/phase2/baseline_summary.json`), and most failures are format errors. So
+  GRPO here mostly teaches the model to follow an output format, plus some arithmetic. That is
+  enough to show the learning loop works, which is all this task is for.
+- **Binary reward.** Right or wrong, nothing in between. A partial reward for "right format,
+  wrong number" would be easy to game and is not needed.
+- **Split by unordered pair.** If 17+25 is in the test set, 25+17 must not be in training,
+  or the test would measure memorising, not learning. All 8100 ordered problems (10 to 99) are
+  split by {a, b}: 200 pairs for test (one order each), and the other 7703 ordered problems
+  for training.
+
+### Interview questions
+
+1. **Why does GRPO need a task where the model sometimes fails?**
+   GRPO compares samples inside a group for the same prompt. If every sample gets the same
+   reward, every advantage is zero and there is no gradient. It learns only from prompts
+   where some samples win and some lose.
+
+2. **Why is the reward strict about the format?**
+   A verifiable reward must be unambiguous. "Contains the right number somewhere" would reward
+   replies like "41 ANSWER: 42" that list several guesses.
+
+3. **Why split train and test by unordered pair?**
+   Addition is commutative. Training on 25+17 and testing on 17+25 leaks the answer.
+
+4. **The baseline is higher greedy (0.86) than sampled (0.675). Why?**
+   Greedy always takes the most likely token, and the most likely reply is usually
+   `ANSWER: n`. Sampling at T = 0.7 sometimes picks a less likely first token like "71" or
+   "The", and the reply then breaks the format.
+
+5. **What would make this a bad benchmark for a real paper?**
+   It is easy, the model is nearly saturated, and most gains are formatting. It proves the
+   pipeline works; it says little about reasoning.

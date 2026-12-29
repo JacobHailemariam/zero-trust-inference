@@ -14,13 +14,13 @@ will be labelled preliminary until they cover more seeds.
 - Phase 1: inference engine (KV cache, batching with left padding, reproducible per-row
   Gumbel-max sampling, per-token logprobs, fp32 weight hash) and a FastAPI server with an
   Ed25519-signed request log. Check results: `results/phase1/summary.json`.
+- Phase 2: arithmetic task (strict `ANSWER: <n>` format), disjoint train/test split, and
+  `reward.py`. Untrained baseline: `results/phase2/baseline_summary.json`.
 
 ### In progress
-- Nothing yet. Phase 2 starts after review.
+- Phase 3: GRPO with a separate rollout model and learner, synced every N steps.
 
 ### Planned (first version, Jan 3)
-- Phase 2: arithmetic task and `reward.py`.
-- Phase 3: GRPO with a separate rollout model and learner, synced every N steps (Colab T4).
 - Phase 4: sparse top-k% weight patches.
 - Phase 5: honest noise (fp16/fp32, batch 1/8) and `verifier.py` (logprob and token checks).
 - Phase 6: N = 1, 5, 20 (one seed each); offline sweeps of patch size and sample rate.

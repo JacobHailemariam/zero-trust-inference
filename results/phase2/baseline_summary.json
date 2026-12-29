@@ -1,0 +1,24 @@
+{
+  "config": "configs/phase2_baseline.yaml",
+  "n_train": 7703,
+  "n_test": 200,
+  "weight_hash": "8bd9c90bed01f399b39851b73d24c168524c4f6cca69fa75cc3bbab30d9b1ea3",
+  "greedy": {
+    "temperature": 0.0,
+    "success_rate": 0.86,
+    "outcomes": {
+      "correct": 172,
+      "wrong_number": 7,
+      "bad_format": 21
+    }
+  },
+  "sampled": {
+    "temperature": 0.7,
+    "success_rate": 0.675,
+    "outcomes": {
+      "correct": 135,
+      "bad_format": 56,
+      "wrong_number": 9
+    }
+  }
+}

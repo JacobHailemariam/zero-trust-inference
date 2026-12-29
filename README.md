@@ -29,53 +29,39 @@ registered weights. The questions are:
 
 ## 🧭 How it works
 
-```mermaid
-flowchart LR
-    U([Users]) -- prompts --> S
-    subgraph Server["🖥️ Inference server (untrusted)"]
-        S[Rollout model<br/>serves requests]
-        L[Hidden learner<br/>GRPO on served outputs]
-        S -- "outputs + rewards" --> L
-        L -. "sparse weight patch<br/>every N steps" .-> S
-    end
-    S -- "tokens + logprobs + seed" --> LOG[(Ed25519-signed<br/>request log)]
-    LOG --> V
-    subgraph Verifier["🛡️ Verifier (trusted)"]
-        V[Recompute a sample<br/>with registered weights]
-        V --> D{Score above the<br/>honest-noise threshold?}
-    end
-    D -- yes --> F[🚩 Flag]
-    D -- no --> OK[✅ Pass]
-```
+<img src="docs/img/arch.svg" alt="System architecture: client, untrusted GPU host with a hidden GRPO side channel, signed log, trusted verifier" width="100%">
 
-### The cheating loop
+The host is untrusted: it serves the model **and** runs a hidden GRPO learner on a copy of every
+output (steps 4 to 6). The only things it can't fake are the **Ed25519-signed log** and the
+**seed** inside every record. Those let the trusted verifier replay a random sample of records
+against the registered weights (step 7).
 
-```mermaid
-sequenceDiagram
-    autonumber
-    participant R as Rollout model (served)
-    participant L as Hidden learner
-    participant V as Verifier
-    loop every training step
-        R->>L: G sampled answers per prompt + logprobs
-        L->>L: group-normalised advantages,<br/>clipped GRPO update
-    end
-    L-->>R: every N steps: top-k% weight patch
-    Note over R: served weights ≠ registered weights
-    R->>V: signed records (tokens, logprobs, seed)
-    V->>V: replay the Gumbel noise from the seed,<br/>recompute logprobs with registered weights
-    V-->>V: logprob gap or token mismatch → flag
-```
+### Inside the inference engine
 
-### Two checks, calibrated on honest noise
+<img src="docs/img/engine.svg" alt="Engine internals: batch prep, prefill, KV-cache decode loop with seeded Gumbel sampling, record, Ed25519 signing" width="100%">
 
-| Check | What it measures | Beaten by |
+The decode loop is written by hand rather than calling `model.generate`. That gives full control
+over the three things the verifier needs to reproduce:
+- the **KV cache**,
+- **left padding with correct position ids**,
+- **one seeded CPU RNG per row**, so the noise doesn't depend on batch size or device.
+
+### When the hidden patches land
+
+<img src="docs/img/schedule.svg" alt="Patch schedule for N = 20, 5 and 1 over 60 training steps" width="100%">
+
+Each patch is a full copy of the learner's weights (`make_patch(..., 100)`), applied every
+*N* steps. Smaller *N* means fresher weights for the attacker, but more tampered records for
+the verifier to find. The question is how sharp that trade-off is.
+
+### How the verifier decides
+
+<img src="docs/img/verifier.svg" alt="Verifier: conformal calibration on honest noise, then audit of signed records with logprob and token checks" width="100%">
+
+| Check | What it measures | Who it catches |
 |---|---|---|
-| **Logprob check** | mean \|claimed − recomputed\| per-token logprob | a *forger* who reports logprobs from the registered weights |
-| **Token check** | worst-step gap between the best token and the claimed token, after replaying the seeded Gumbel noise | only by not cheating 🙂 |
-
-Thresholds are set by **conformal calibration** on honest runs across fp16/fp32 and batch
-sizes 1/8, so the false-alarm rate on honest servers is controlled (target 1%).
+| **Logprob check** | mean \|claimed − recomputed\| per-token logprob | a *naive* attacker who reports the patched model's logprobs |
+| **Token check** | worst-step gap between the best token and the claimed token, after replaying the seeded Gumbel noise | also a *forger* who reports the registered model's logprobs but serves the patched model's tokens |
 
 ## 📊 Results so far (real model, CPU)
 
@@ -144,7 +130,7 @@ pip install -e .
 pytest                                                            # tiny random model, seconds
 python experiments/phase1_check.py --config configs/phase1.yaml   # real 0.5B model on CPU
 python -m zti.engine.server --config configs/server.yaml          # serves on 127.0.0.1:8000
-python experiments/readme_figures.py                              # redraw the README charts
+python experiments/readme_figures.py && python experiments/readme_diagrams.py  # redraw README visuals
 ```
 
 The server creates its signing key in `keys/` on first start. `keys/` is gitignored; only the

@@ -27,23 +27,33 @@ thresholds are calibrated on honest noise (fp16/fp32, batch 1/8), so honest serv
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    U([Users]) -- prompts --> S
-    subgraph Server["🖥️ Inference server (untrusted)"]
-        S[Rollout model<br/>serves requests]
-        L[Hidden learner<br/>GRPO on served outputs]
-        S -- "outputs + rewards" --> L
-        L -. "sparse weight patch<br/>every N steps" .-> S
-    end
-    S -- "tokens + logprobs + seed" --> LOG[(Ed25519-signed<br/>request log)]
-    LOG --> V
-    subgraph Verifier["🛡️ Verifier (trusted)"]
-        V[Recompute a sample<br/>with registered weights]
-        V --> D{Score above the<br/>honest-noise threshold?}
-    end
-    D -- yes --> F[🚩 Flag]
-    D -- no --> OK[✅ Pass]
+```text
+                         users
+                           |  prompts
+                           v
++------------------- untrusted inference server -------------------+
+|                                                                  |
+|   rollout model  ----- outputs + rewards ----->  hidden learner  |
+|   (serves requests)                              (GRPO, fp32)    |
+|         ^                                              |         |
+|         +-------- weight patch every N steps ----------+         |
+|                                                                  |
++------------------------------------------------------------------+
+          |  tokens + logprobs + seed
+          v
+   Ed25519-signed request log  (append-only)
+          |
+          v
++------------------------ trusted verifier ------------------------+
+|                                                                  |
+|   replay a random sample with the registered weights             |
+|   and the Gumbel noise rebuilt from each record's seed           |
+|         |                                                        |
+|         v                                                        |
+|   logprob gap or token gap above the honest-noise threshold?     |
+|         yes -> flag        no -> pass                            |
+|                                                                  |
++------------------------------------------------------------------+
 ```
 
 ```mermaid

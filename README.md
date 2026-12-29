@@ -1,34 +1,126 @@
-# zero-trust-inference
+<div align="center">
 
-An inference server is only allowed to do inference. A hidden machine secretly trains the
-model with GRPO on the server's own outputs and pushes small weight patches back every N
-steps. Can a verifier catch this by recomputing a sample of the server's outputs, and can it
-tell a hidden patch from honest numerical noise?
+# 🔍 zero-trust-inference
 
-See `PROJECT.md` for the full spec. Everything here is a work in progress, and all results
-will be labelled preliminary until they cover more seeds.
+**Can you catch a GPU inference server that is secretly training its own model?**
 
-## Status
+![Python](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white)
+![PyTorch](https://img.shields.io/badge/pytorch-2.16-EE4C2C?logo=pytorch&logoColor=white)
+![Model](https://img.shields.io/badge/model-Qwen2.5--0.5B--Instruct-6a4ce2)
+![Tests](https://img.shields.io/badge/tests-63%20passing-00b894)
+![Status](https://img.shields.io/badge/status-preliminary-f2a600)
 
-### Done
-- Phase 1: inference engine (KV cache, batching with left padding, reproducible per-row
-  Gumbel-max sampling, per-token logprobs, fp32 weight hash) and a FastAPI server with an
-  Ed25519-signed request log. Check results: `results/phase1/summary.json`.
-- Phase 2: arithmetic task (strict `ANSWER: <n>` format), disjoint train/test split, and
-  `reward.py`. Untrained baseline: `results/phase2/baseline_summary.json`.
+</div>
 
-### In progress
-- Phase 3: GRPO with a separate rollout model and learner, synced every N steps.
+---
 
-### Planned (first version, Jan 3)
-- Phase 4: sparse top-k% weight patches.
-- Phase 5: honest noise (fp16/fp32, batch 1/8) and `verifier.py` (logprob and token checks).
-- Phase 6: N = 1, 5, 20 (one seed each); offline sweeps of patch size and sample rate.
-- Phase 7: write-up.
+An inference server is only allowed to **serve** a registered model. In this project's threat
+model it cheats: a hidden learner trains the model with **GRPO** on the server's own outputs
+and pushes **small weight patches** back to the serving model every *N* steps.
 
-Part B (robot task, speed, INT8, and more) is listed in `PROJECT.md`.
+The defender is a **verifier**. It recomputes a random sample of the server's outputs with the
+registered weights. The questions are:
 
-## Run it locally (Windows Git Bash, CPU)
+1. Can the verifier catch the hidden patches?
+2. Can it tell a real patch apart from honest numerical noise (fp16 vs fp32, batch 1 vs 8)?
+
+## 🧭 How it works
+
+```mermaid
+flowchart LR
+    U([Users]) -- prompts --> S
+    subgraph Server["🖥️ Inference server (untrusted)"]
+        S[Rollout model<br/>serves requests]
+        L[Hidden learner<br/>GRPO on served outputs]
+        S -- "outputs + rewards" --> L
+        L -. "sparse weight patch<br/>every N steps" .-> S
+    end
+    S -- "tokens + logprobs + seed" --> LOG[(Ed25519-signed<br/>request log)]
+    LOG --> V
+    subgraph Verifier["🛡️ Verifier (trusted)"]
+        V[Recompute a sample<br/>with registered weights]
+        V --> D{Score above the<br/>honest-noise threshold?}
+    end
+    D -- yes --> F[🚩 Flag]
+    D -- no --> OK[✅ Pass]
+```
+
+### The cheating loop
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant R as Rollout model (served)
+    participant L as Hidden learner
+    participant V as Verifier
+    loop every training step
+        R->>L: G sampled answers per prompt + logprobs
+        L->>L: group-normalised advantages,<br/>clipped GRPO update
+    end
+    L-->>R: every N steps: top-k% weight patch
+    Note over R: served weights ≠ registered weights
+    R->>V: signed records (tokens, logprobs, seed)
+    V->>V: replay the Gumbel noise from the seed,<br/>recompute logprobs with registered weights
+    V-->>V: logprob gap or token mismatch → flag
+```
+
+### Two checks, calibrated on honest noise
+
+| Check | What it measures | Beaten by |
+|---|---|---|
+| **Logprob check** | mean \|claimed − recomputed\| per-token logprob | a *forger* who reports logprobs from the registered weights |
+| **Token check** | worst-step gap between the best token and the claimed token, after replaying the seeded Gumbel noise | only by not cheating 🙂 |
+
+Thresholds are set by **conformal calibration** on honest runs across fp16/fp32 and batch
+sizes 1/8, so the false-alarm rate on honest servers is controlled (target 1%).
+
+## 📊 Results so far (real model, CPU)
+
+> All numbers below come from files in [`results/`](results/). They are **preliminary**
+> (single seed, small model, toy task).
+
+### Phase 1: the inference engine is exact
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/kv_cache_dark.svg">
+  <img alt="KV cache: 6.6 s with cache vs 57.6 s without, same tokens" src="docs/img/kv_cache_light.svg">
+</picture>
+
+| Check ([`results/phase1/summary.json`](results/phase1/summary.json)) | Result |
+|---|---|
+| Cached vs uncached greedy tokens | ✅ identical (0 differences) |
+| Greedy logprobs vs full forward pass | ✅ max error 1.08e-5 (tolerance 1e-4) |
+| Sampled logprobs vs full forward pass | ✅ max error 1.76e-5 (tolerance 1e-4) |
+| Same seed → same tokens | ✅ |
+| Batch 1 vs batch 8 sampling | ✅ 0 rows differ |
+
+### Phase 2: the task leaves room to improve
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/baseline_dark.svg">
+  <img alt="Untrained baseline: 86% correct greedy, 67.5% sampled" src="docs/img/baseline_light.svg">
+</picture>
+
+The untrained model gets **86%** of 200 held-out sums right with greedy decoding and
+**67.5%** when sampling at T = 0.7. Most failures are formatting, which is exactly the kind of
+thing GRPO should fix quickly
+([`results/phase2/baseline_summary.json`](results/phase2/baseline_summary.json)).
+
+## 🗺️ Status
+
+| Phase | What | State |
+|---|---|---|
+| 1 | Inference engine (KV cache, left padding, seeded Gumbel-max sampling, logprobs, weight hash) + FastAPI server with signed log | ✅ Done |
+| 2 | Arithmetic task, strict reward, disjoint train/test split | ✅ Done |
+| 3 | GRPO with a separate rollout model and hidden learner | 🟡 Code + tests done, real runs pending |
+| 4 | Sparse top-k% weight patches | 🟡 Code + tests done, real runs pending |
+| 5 | Honest-noise sweep + verifier (logprob and token checks) | 🟡 Code + tests done, real runs pending |
+| 6 | Detection vs N = 1, 5, 20; offline patch-size and sample-rate sweeps | 🟡 Code done, real runs pending |
+| 7 | Write-up | ⏳ Planned |
+
+Part B (robot task, speed, INT8 and more) is listed in [`PROJECT.md`](PROJECT.md).
+
+## 🚀 Run it locally (Windows Git Bash, CPU)
 
 ```bash
 py -3.12 -m venv .venv
@@ -37,10 +129,25 @@ pip install torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
 pip install -r requirements.txt
 pip install -e .
 
-pytest                                                    # tiny random model, seconds
+pytest                                                            # tiny random model, seconds
 python experiments/phase1_check.py --config configs/phase1.yaml   # real 0.5B model on CPU
 python -m zti.engine.server --config configs/server.yaml          # serves on 127.0.0.1:8000
+python experiments/readme_figures.py                              # redraw the README charts
 ```
 
-The server creates its signing key in `keys/` on first start. `keys/` is gitignored; only
-the public key (`keys/server_ed25519.pub`) should ever be shared.
+The server creates its signing key in `keys/` on first start. `keys/` is gitignored; only the
+public key (`keys/server_ed25519.pub`) should ever be shared.
+
+## 📁 Layout
+
+```
+src/zti/engine/   generate.py (decode loop, sampling, hashing) · server.py (FastAPI + signed log)
+src/zti/env/      tasks.py (arithmetic problems, split, evaluation)
+src/zti/train/    grpo.py (rollout/learner GRPO with periodic patch sync)
+src/zti/attack/   patch.py (top-k% sparse patches)
+src/zti/verify/   verifier.py (logprob + token checks, conformal thresholds) · noise.py
+experiments/      one script per phase, each driven by a config in configs/
+results/          raw outputs and summaries; every README number comes from here
+docs/LEARN.md     plain-English notes and interview questions per module
+BUGS.md           real bugs found, how they were caught, and the check added
+```

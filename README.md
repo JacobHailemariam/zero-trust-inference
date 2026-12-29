@@ -1,8 +1,6 @@
 <div align="center">
 
-# 🔍 zero-trust-inference
-
-**Can you catch a GPU inference server that is secretly training its own model?**
+<img src="docs/img/banner.svg" alt="zero-trust-inference: catching a GPU server that secretly trains the model it serves" width="100%">
 
 ![Python](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white)
 ![PyTorch](https://img.shields.io/badge/pytorch-2.16-EE4C2C?logo=pytorch&logoColor=white)
@@ -11,6 +9,11 @@
 ![Status](https://img.shields.io/badge/status-preliminary-f2a600)
 
 </div>
+
+<p align="center">
+  <img src="docs/img/decode.svg" alt="Animated replay of a real sampled generation, each token shaded by its probability" width="90%">
+  <br><sub>A real output from this repo's engine (<code>results/phase1/sample_a.jsonl</code>), replayed token by token. Orange tokens were unlikely picks.</sub>
+</p>
 
 ---
 
@@ -97,14 +100,23 @@ sizes 1/8, so the false-alarm rate on honest servers is controlled (target 1%).
 ### Phase 2: the task leaves room to improve
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/baseline_dark.svg">
-  <img alt="Untrained baseline: 86% correct greedy, 67.5% sampled" src="docs/img/baseline_light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/outcomes_dark.svg">
+  <img alt="All 200 test problems: 86.0% correct greedy, 67.5% sampled" src="docs/img/outcomes_light.svg">
 </picture>
 
 The untrained model gets **86%** of 200 held-out sums right with greedy decoding and
-**67.5%** when sampling at T = 0.7. Most failures are formatting, which is exactly the kind of
-thing GRPO should fix quickly
+**67.5%** when sampling at T = 0.7
 ([`results/phase2/baseline_summary.json`](results/phase2/baseline_summary.json)).
+Most failures are formatting, not arithmetic. Looking at the tokens shows *why*:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/tokens_dark.svg">
+  <img alt="Real answers with each token shaded by probability; failures start with an unlikely first token" src="docs/img/tokens_light.svg">
+</picture>
+
+In the sampled run, 80% of failures begin with one unlikely first token (often a bare digit instead of `ANSWER`), against 13% of correct answers.
+That is exactly the kind of behaviour GRPO should remove in a few steps, which makes the hidden
+training easy to see in the reward curve and, we hope, in the verifier's scores.
 
 ## 🗺️ Status
 

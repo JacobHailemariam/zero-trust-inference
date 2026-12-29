@@ -36,3 +36,31 @@ def engine() -> Engine:
 def prompts() -> list[list[int]]:
     # Different lengths so the batch needs left padding.
     return [[5, 6, 7], [10, 11, 12, 13, 14, 15, 16], [20], [30, 31, 32, 33]]
+
+
+def save_tiny(path, attn_impl: str = "sdpa"):
+    """Save a tiny model plus a word-level tokenizer with a chat template, loadable by load_engine."""
+    from tokenizers import Tokenizer, models, pre_tokenizers
+    from transformers import PreTrainedTokenizerFast
+
+    model = tiny_model(attn_impl=attn_impl)
+    model.generation_config.eos_token_id = STOP
+    model.save_pretrained(path)
+    vocab = {f"t{i}": i for i in range(VOCAB)}
+    tk = Tokenizer(models.WordLevel(vocab, unk_token="t2"))
+    tk.pre_tokenizer = pre_tokenizers.Whitespace()
+    tok = PreTrainedTokenizerFast(tokenizer_object=tk, eos_token="t1", pad_token="t0",
+                                  chat_template="{% for m in messages %}{{ m['content'] }}{% endfor %}")
+    tok.save_pretrained(path)
+    return model
+
+
+@pytest.fixture
+def tiny_dir(tmp_path, monkeypatch):
+    import transformers
+
+    save_tiny(tmp_path / "tiny")
+    # transformers v5 picks Qwen2Tokenizer from the model type and ignores the saved word-level
+    # tokenizer (it then encodes everything to []). Load the saved tokenizer as it is.
+    monkeypatch.setattr(transformers.AutoTokenizer, "from_pretrained", transformers.PreTrainedTokenizerFast.from_pretrained)
+    return tmp_path / "tiny"

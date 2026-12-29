@@ -109,22 +109,11 @@ def test_weight_hash_detects_one_changed_weight():
     assert weight_hash(model) != before
 
 
-def test_load_engine_hash_is_fp32_in_any_precision(tmp_path):
+def test_load_engine_hash_is_fp32_in_any_precision(tiny_dir):
     """Loading from disk works, and an fp16 server claims the hash of the fp32 weights."""
-    from transformers import PreTrainedTokenizerFast
-    from tokenizers import Tokenizer, models
-
-    model = tiny_model(attn_impl="sdpa")
-    model.generation_config.eos_token_id = 1
-    model.save_pretrained(tmp_path)
-    vocab = {f"t{i}": i for i in range(128)}
-    tok = PreTrainedTokenizerFast(tokenizer_object=Tokenizer(models.WordLevel(vocab, unk_token="t2")),
-                                  eos_token="t1", pad_token="t0")
-    tok.save_pretrained(tmp_path)
-
-    fp32 = load_engine(str(tmp_path), precision="fp32", attn_impl="sdpa")
-    fp16 = load_engine(str(tmp_path), precision="fp16", attn_impl="sdpa")
-    assert fp32.claimed_hash == fp16.claimed_hash == weight_hash(model)
+    fp32 = load_engine(str(tiny_dir), precision="fp32", attn_impl="sdpa")
+    fp16 = load_engine(str(tiny_dir), precision="fp16", attn_impl="sdpa")
+    assert fp32.claimed_hash == fp16.claimed_hash == weight_hash(tiny_model(attn_impl="sdpa"))
     assert fp16.model.dtype == torch.float16
     assert fp32.stop_ids == {1} and fp32.pad_id == 0
     r = fp16.generate([[5, 6, 7]], [0], temperature=0.7, max_new_tokens=5)[0]

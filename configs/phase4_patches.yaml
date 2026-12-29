@@ -1,0 +1,11 @@
+# Sparse patches from the registered weights to the N=1 run's final learner.
+model: Qwen/Qwen2.5-0.5B-Instruct
+attn_impl: sdpa
+learner_checkpoint: checkpoints/grpo/n1/learner_final.pt
+k_percent: [0.1, 1, 10, 100]
+split_seed: 0
+n_test: 200
+max_new_tokens: 16
+torch_threads: 8
+output_dir: results/phase4
+patch_dir: checkpoints/patches

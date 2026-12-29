@@ -1,0 +1,21 @@
+# Detection on the GRPO runs and on sparse patches. Thresholds come from Phase 5.
+model: Qwen/Qwen2.5-0.5B-Instruct
+attn_impl: sdpa
+noise_summary: results/phase5/summary.json
+grpo_dir: results/grpo
+sync_every: [1, 5, 20]
+shares: [0.01, 0.05, 0.20]
+n_sims: 2000
+learner_checkpoint: checkpoints/grpo/n1/learner_final.pt
+patch_dir: checkpoints/patches
+phase4_summary: results/phase4/summary.json
+k_percent: [0.1, 1, 10, 100]
+n_patch_prompts: 128
+temperature: 0.7
+max_new_tokens: 16
+batch_size: 16
+split_seed: 0
+n_test: 200
+seed: 11
+torch_threads: 8
+output_dir: results/phase6

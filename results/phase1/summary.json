@@ -1,0 +1,64 @@
+{
+  "config": "configs/phase1.yaml",
+  "model": "Qwen/Qwen2.5-0.5B-Instruct",
+  "weight_hash": "8bd9c90bed01f399b39851b73d24c168524c4f6cca69fa75cc3bbab30d9b1ea3",
+  "precision": "fp32",
+  "attn_impl": "sdpa",
+  "device": "cpu",
+  "torch": "2.16.0+cpu",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "checks": {
+    "cached_equals_uncached_greedy": {
+      "pass": true,
+      "diffs": []
+    },
+    "greedy_logprobs_vs_full_forward": {
+      "max_abs_error": 1.0848045349121094e-05,
+      "tolerance": 0.0001,
+      "pass": true
+    },
+    "sampled_logprobs_vs_full_forward": {
+      "max_abs_error": 1.7642974853515625e-05,
+      "tolerance": 0.0001,
+      "pass": true
+    },
+    "same_seed_same_tokens": {
+      "pass": true
+    }
+  },
+  "reported": {
+    "batch1_vs_batch8_sampled": {
+      "rows_differing": 0,
+      "diffs": []
+    }
+  },
+  "output_lengths_greedy": [
+    12,
+    12,
+    32,
+    2,
+    32,
+    32,
+    32,
+    32
+  ],
+  "finish_reasons_greedy": [
+    "stop",
+    "stop",
+    "length",
+    "stop",
+    "length",
+    "length",
+    "length",
+    "length"
+  ],
+  "timings": {
+    "load_s": 23.383102893829346,
+    "greedy_cached_s": 6.647084712982178,
+    "greedy_uncached_s": 57.61175870895386,
+    "sample_a_s": 6.670488119125366,
+    "sample_b_s": 6.907212734222412,
+    "sample_batch1_s": 21.130448579788208
+  },
+  "all_pass": true
+}

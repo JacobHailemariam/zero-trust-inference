@@ -1,0 +1,8 @@
+model: Qwen/Qwen2.5-0.5B-Instruct
+precision: fp32
+attn_impl: sdpa
+device: cpu
+private_key: keys/server_ed25519.pem
+log_path: logs/requests.jsonl
+host: 127.0.0.1
+port: 8000
